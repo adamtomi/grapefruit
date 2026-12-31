@@ -10,6 +10,18 @@ public interface CommandCondition<S> {
 
     void testLate(final CommandContext<S> context) throws UnfulfilledConditionException;
 
+    default boolean testOnSuggest() {
+        return true;
+    }
+
+    default void testEarly(final CommandContext<S> context, final boolean suggest) throws UnfulfilledConditionException {
+        if (!suggest || testOnSuggest()) testEarly(context);
+    }
+
+    default void testLate(final CommandContext<S> context, final boolean suggest) throws UnfulfilledConditionException {
+        if (!suggest || testOnSuggest()) testLate(context);
+    }
+
     interface Early<S> extends CommandCondition<S> {
         @Override
         default void testLate(final CommandContext<S> context) {}

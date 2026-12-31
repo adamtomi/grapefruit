@@ -51,6 +51,7 @@ final class CommandDispatcherImpl<S> implements CommandDispatcher<S> {
     private final ContextInjector<S> contextInjector;
     private final SuggestionFactory suggestionFactory;
     private final boolean eagerFlagCompletions;
+    private final boolean testConditionsOnSuggest;
 
     CommandDispatcherImpl(final DispatcherConfig<S> config) {
         requireNonNull(config, "config cannot be null");
@@ -58,6 +59,7 @@ final class CommandDispatcherImpl<S> implements CommandDispatcher<S> {
         this.contextInjector = config.contextInjector();
         this.suggestionFactory = config.suggestionFactory();
         this.eagerFlagCompletions = config.eagerFlagSuggestions();
+        this.testConditionsOnSuggest = config.testConditionsOnSuggest();
     }
 
     @Override
@@ -101,7 +103,7 @@ final class CommandDispatcherImpl<S> implements CommandDispatcher<S> {
         final CommandContext<S> context = createContext(source, chain, ContextInjector.Mode.DISPATCH);
         // Invoke early (before argument parse) conditions
         testRequiredConditions(chain, x -> x.testEarly(context));
-        final CommandParseResult<S> parseResult = processCommand(context, input);
+        final CommandParseResult<S> parseResult = processCommand(context, input, x -> x.testLate(context));
         parseResult.throwCaptured();
 
         // Invoke late (after argument parse) conditions
@@ -126,14 +128,29 @@ final class CommandDispatcherImpl<S> implements CommandDispatcher<S> {
         }
 
         final CommandModule<S> cmd = result.right().orElseThrow();
-        final CommandContext<S> context = createContext(source, requireChain(cmd), ContextInjector.Mode.COMPLETE);
-        final CommandParseResult<S> parseResult = processCommand(context, input);
+        final CommandChain<S> chain = requireChain(cmd);
+        final CommandContext<S> context = createContext(source, chain, ContextInjector.Mode.COMPLETE);
+
+        if (this.testConditionsOnSuggest) {
+            try {
+                testRequiredConditions(chain, x -> x.testEarly(context, true));
+            } catch (final UnfulfilledConditionException ex) {
+                return Stream.of();
+            }
+        }
+
+        final CheckedConsumer<CommandCondition<S>, UnfulfilledConditionException> flagConditionTester =
+                this.testConditionsOnSuggest
+                        ? x -> x.testLate(context, true)
+                        : x -> {};
+        final CommandParseResult<S> parseResult = processCommand(context, input, flagConditionTester);
 
         if (
                 parseResult.isComplete()
                 || parseResult.captured(DuplicateFlagException.class).isPresent()
                 || parseResult.captured(FlagGroupException.class).isPresent()
                 || parseResult.captured(UnrecognizedFlagException.class).filter(x -> !x.argument().startsWith(SHORT_FLAG_PREFIX)).isPresent()
+                || parseResult.captured(UnfulfilledConditionException.class).isPresent()
         ) {
             return Stream.of();
         }
@@ -224,7 +241,11 @@ final class CommandDispatcherImpl<S> implements CommandDispatcher<S> {
         for (final CommandCondition<S> condition : conditions) action.accept(condition);
     }
 
-    private static <S> CommandParseResult<S> processCommand(final CommandContext<S> context, final CommandInputTokenizer input) {
+    private static <S> CommandParseResult<S> processCommand(
+            final CommandContext<S> context,
+            final CommandInputTokenizer input,
+            final CheckedConsumer<CommandCondition<S>, UnfulfilledConditionException> flagConditionTester
+    ) {
         final CommandChain<S> chain = context.chain();
         final CommandParseResult.Builder<S> builder = CommandParseResult.createBuilder(chain);
         try {
@@ -272,7 +293,7 @@ final class CommandDispatcherImpl<S> implements CommandDispatcher<S> {
                     // Get rid of the flag expression itself
                     input.readWord();
                     // Parse each flag argument
-                    for (final CommandArgument.Flag<S, ?> flag : flags) consumeFlag(flag, arg, context, input, builder);
+                    for (final CommandArgument.Flag<S, ?> flag : flags) consumeFlag(flag, arg, context, input, builder, flagConditionTester);
                 }
             }
 
@@ -307,7 +328,8 @@ final class CommandDispatcherImpl<S> implements CommandDispatcher<S> {
             final String expression,
             final CommandContext<S> context,
             final CommandInputTokenizer input,
-            final CommandParseResult.Builder<S> builder
+            final CommandParseResult.Builder<S> builder,
+            final CheckedConsumer<CommandCondition<S>, UnfulfilledConditionException> conditionTester
     ) throws CommandException {
         if (context.has(flag.key())) {
             throw input.internal().gen(expression, DuplicateFlagException::new);
@@ -320,7 +342,7 @@ final class CommandDispatcherImpl<S> implements CommandDispatcher<S> {
          */
         final Optional<CommandCondition<S>> condition = flag.condition();
         if (condition.isPresent()) {
-            condition.orElseThrow().testLate(context);
+            conditionTester.accept(condition.orElseThrow());
         }
 
         consumeArgument(flag, context, input, builder);

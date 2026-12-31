@@ -555,4 +555,239 @@ public class CommandDispatcherTests {
         final Stream<Suggestion> suggestions = dispatcher.suggest(new Object(), input);
         assertIterableEquals(List.of(), suggestions.toList());
     }
+
+    @Test
+    public void suggest_conditionsDisabledByDefault() {
+        final AtomicBoolean tested = new AtomicBoolean(false);
+        final CommandCondition<Object> condition = new CommandCondition.Early<>() {
+            @Override
+            public void testEarly(final CommandContext<Object> context) throws UnfulfilledConditionException {
+                tested.set(true);
+                throw new UnfulfilledConditionException(this);
+            }
+        };
+        final AtomicBoolean flagTested = new AtomicBoolean(false);
+        final CommandCondition<Object> flagCondition = new CommandCondition.Late<>() {
+            @Override
+            public void testLate(final CommandContext<Object> context) throws UnfulfilledConditionException {
+                flagTested.set(true);
+                throw new UnfulfilledConditionException(this);
+            }
+        };
+
+        final DispatcherConfig<Object> config = DispatcherConfig.builder()
+                .build();
+        final CommandDispatcher<Object> dispatcher = CommandDispatcher.using(config);
+        final CommandModule<Object> command = TestCommandModule.of(factory -> factory.newChain()
+                .then(factory.literal("test").expect(condition).build())
+                .arguments()
+                .then(factory.required("arg", String.class).mapWith(word()).build())
+                .flags()
+                .then(factory.valueFlag("color", String.class).mapWith(new ColorArgumentMapper()).expect(flagCondition).build())
+                .build());
+
+        dispatcher.register(command);
+        assertIterableEquals(
+                suggestions("#", ""),
+                dispatcher.suggest(new Object(), "test --color ").toList()
+        );
+        assertFalse(tested.get());
+        assertFalse(flagTested.get());
+    }
+
+    @Test
+    public void suggest_earlyConditionFailed_returnsEmpty() {
+        final DispatcherConfig<Object> config = DispatcherConfig.builder()
+                .testConditionsOnSuggest()
+                .build();
+        final CommandDispatcher<Object> dispatcher = CommandDispatcher.using(config);
+        final CommandModule<Object> command = TestCommandModule.of(factory -> factory.newChain()
+                .then(factory.literal("test").expect(fail()).build())
+                .arguments()
+                .then(factory.required("arg", String.class).mapWith(word()).build())
+                .flags()
+                .then(factory.valueFlag("color", String.class).mapWith(new ColorArgumentMapper()).build())
+                .build());
+
+        dispatcher.register(command);
+        assertIterableEquals(List.of(), dispatcher.suggest(new Object(), "test --color ").toList());
+    }
+
+    @Test
+    public void suggest_requiredArgumentEarlyConditionFailed_returnsEmpty() {
+        final DispatcherConfig<Object> config = DispatcherConfig.builder()
+                .testConditionsOnSuggest()
+                .build();
+        final CommandDispatcher<Object> dispatcher = CommandDispatcher.using(config);
+        final CommandModule<Object> command = TestCommandModule.of(factory -> factory.newChain()
+                .then(factory.literal("test").build())
+                .arguments()
+                .then(factory.required("arg", String.class).expect(fail()).mapWith(word()).build())
+                .flags()
+                .then(factory.valueFlag("color", String.class).mapWith(new ColorArgumentMapper()).build())
+                .build());
+
+        dispatcher.register(command);
+        assertIterableEquals(List.of(), dispatcher.suggest(new Object(), "test --color ").toList());
+    }
+
+    @Test
+    public void suggest_flagConditionFailed_returnsEmpty() {
+        final DispatcherConfig<Object> config = DispatcherConfig.builder()
+                .testConditionsOnSuggest()
+                .build();
+        final CommandDispatcher<Object> dispatcher = CommandDispatcher.using(config);
+        final CommandModule<Object> command = TestCommandModule.of(factory -> factory.newChain()
+                .then(factory.literal("test").build())
+                .arguments()
+                .then(factory.required("arg", String.class).mapWith(word()).build())
+                .flags()
+                .then(factory.valueFlag("color", String.class).mapWith(new ColorArgumentMapper()).expect(fail()).build())
+                .build());
+
+        dispatcher.register(command);
+        assertIterableEquals(List.of(), dispatcher.suggest(new Object(), "test --color ").toList());
+    }
+
+    @Test
+    public void suggest_conditionOptOut_isSkippedOnSuggestButTestedOnDispatch() {
+        final AtomicBoolean tested = new AtomicBoolean(false);
+        final CommandCondition<Object> optOutCondition = new CommandCondition.Early<>() {
+            @Override
+            public boolean testOnSuggest() {
+                return false;
+            }
+
+            @Override
+            public void testEarly(final CommandContext<Object> context) throws UnfulfilledConditionException {
+                tested.set(true);
+                throw new UnfulfilledConditionException(this);
+            }
+        };
+
+        final DispatcherConfig<Object> config = DispatcherConfig.builder()
+                .testConditionsOnSuggest()
+                .build();
+        final CommandDispatcher<Object> dispatcher = CommandDispatcher.using(config);
+        final CommandModule<Object> command = TestCommandModule.of(factory -> factory.newChain()
+                .then(factory.literal("test").expect(optOutCondition).build())
+                .arguments()
+                .then(factory.required("arg", String.class).mapWith(word()).build())
+                .flags()
+                .then(factory.valueFlag("color", String.class).mapWith(new ColorArgumentMapper()).build())
+                .build());
+
+        dispatcher.register(command);
+        assertIterableEquals(
+                suggestions("#", ""),
+                dispatcher.suggest(new Object(), "test --color ").toList()
+        );
+        assertFalse(tested.get());
+
+        assertThrows(UnfulfilledConditionException.class, () -> dispatcher.dispatch(new Object(), "test value"));
+        assertTrue(tested.get());
+    }
+
+    @Test
+    public void suggest_flagConditionOptOut_isSkippedOnSuggestButTestedOnDispatch() {
+        final AtomicBoolean tested = new AtomicBoolean(false);
+        final CommandCondition<Object> optOutCondition = new CommandCondition.Late<>() {
+            @Override
+            public boolean testOnSuggest() {
+                return false;
+            }
+
+            @Override
+            public void testLate(final CommandContext<Object> context) throws UnfulfilledConditionException {
+                tested.set(true);
+                throw new UnfulfilledConditionException(this);
+            }
+        };
+
+        final DispatcherConfig<Object> config = DispatcherConfig.builder()
+                .testConditionsOnSuggest()
+                .build();
+        final CommandDispatcher<Object> dispatcher = CommandDispatcher.using(config);
+        final CommandModule<Object> command = TestCommandModule.of(factory -> factory.newChain()
+                .then(factory.literal("test").build())
+                .flags()
+                .then(factory.valueFlag("color", String.class).mapWith(new ColorArgumentMapper()).expect(optOutCondition).build())
+                .build());
+
+        dispatcher.register(command);
+        assertIterableEquals(
+                suggestions("#", ""),
+                dispatcher.suggest(new Object(), "test --color ").toList()
+        );
+        assertFalse(tested.get());
+
+        assertThrows(UnfulfilledConditionException.class, () -> dispatcher.dispatch(new Object(), "test --color #ffffff"));
+        assertTrue(tested.get());
+    }
+
+    @Test
+    public void suggest_passingConditions_returnsSuggestions() {
+        final AtomicBoolean earlyTested = new AtomicBoolean(false);
+        final AtomicBoolean flagTested = new AtomicBoolean(false);
+        final CommandCondition<Object> earlyCondition = new CommandCondition.Early<>() {
+            @Override
+            public void testEarly(final CommandContext<Object> context) {
+                earlyTested.set(true);
+            }
+        };
+        final CommandCondition<Object> flagCondition = new CommandCondition.Late<>() {
+            @Override
+            public void testLate(final CommandContext<Object> context) {
+                flagTested.set(true);
+            }
+        };
+
+        final DispatcherConfig<Object> config = DispatcherConfig.builder()
+                .testConditionsOnSuggest()
+                .build();
+        final CommandDispatcher<Object> dispatcher = CommandDispatcher.using(config);
+        final CommandModule<Object> command = TestCommandModule.of(factory -> factory.newChain()
+                .then(factory.literal("test").expect(earlyCondition).build())
+                .flags()
+                .then(factory.valueFlag("color", String.class).mapWith(new ColorArgumentMapper()).expect(flagCondition).build())
+                .build());
+
+        dispatcher.register(command);
+        assertIterableEquals(
+                suggestions("#", ""),
+                dispatcher.suggest(new Object(), "test --color ").toList()
+        );
+        assertTrue(earlyTested.get());
+        assertTrue(flagTested.get());
+    }
+
+    @Test
+    public void suggest_lateConditionOnRequiredArgument_notTestedDuringSuggest() {
+        final AtomicBoolean lateTested = new AtomicBoolean(false);
+        final CommandCondition<Object> lateCondition = new CommandCondition.Late<>() {
+            @Override
+            public void testLate(final CommandContext<Object> context) {
+                lateTested.set(true);
+            }
+        };
+
+        final DispatcherConfig<Object> config = DispatcherConfig.builder()
+                .testConditionsOnSuggest()
+                .build();
+        final CommandDispatcher<Object> dispatcher = CommandDispatcher.using(config);
+        final CommandModule<Object> command = TestCommandModule.of(factory -> factory.newChain()
+                .then(factory.literal("test").build())
+                .arguments()
+                .then(factory.required("arg", String.class).expect(lateCondition).mapWith(word()).build())
+                .flags()
+                .then(factory.valueFlag("color", String.class).mapWith(new ColorArgumentMapper()).build())
+                .build());
+
+        dispatcher.register(command);
+        assertIterableEquals(
+                suggestions("#", ""),
+                dispatcher.suggest(new Object(), "test --color ").toList()
+        );
+        assertFalse(lateTested.get());
+    }
 }
