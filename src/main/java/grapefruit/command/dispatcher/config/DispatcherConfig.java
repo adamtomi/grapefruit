@@ -16,6 +16,8 @@ public interface DispatcherConfig<S> {
 
     boolean eagerFlagSuggestions();
 
+    boolean testConditionsOnSuggest();
+
     static <S> Builder<S> builder() {
         return new DispatcherConfigImpl.Builder<>();
     }
@@ -33,6 +35,8 @@ public interface DispatcherConfig<S> {
         Builder<S> suggestionFactory(final SuggestionFactory factory);
 
         Builder<S> eagerFlagSuggestions();
+
+        Builder<S> testConditionsOnSuggest();
 
         DispatcherConfig<S> build();
     }

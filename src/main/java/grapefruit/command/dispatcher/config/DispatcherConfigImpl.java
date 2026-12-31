@@ -13,17 +13,20 @@ final class DispatcherConfigImpl<S> implements DispatcherConfig<S> {
     private final ContextInjector<S> contextInjector;
     private final SuggestionFactory suggestionFactory;
     private final boolean eagerFlagSuggestions;
+    private final boolean testConditionsOnSuggest;
 
     private DispatcherConfigImpl(
             final CommandRegistrationHandler<S> registrationHandler,
             final ContextInjector<S> contextInjector,
             final SuggestionFactory suggestionFactory,
-            final boolean eagerFlagSuggestions
+            final boolean eagerFlagSuggestions,
+            final boolean testConditionsOnSuggest
     ) {
         this.registrationHandler = requireNonNull(registrationHandler, "registrationHandler cannot be null");
         this.contextInjector = requireNonNull(contextInjector, "contextInjector cannot be null");
         this.suggestionFactory = requireNonNull(suggestionFactory, "suggestionFactory cannot be null");
         this.eagerFlagSuggestions = eagerFlagSuggestions;
+        this.testConditionsOnSuggest = testConditionsOnSuggest;
     }
 
     @Override
@@ -46,6 +49,11 @@ final class DispatcherConfigImpl<S> implements DispatcherConfig<S> {
         return this.eagerFlagSuggestions;
     }
 
+    @Override
+    public boolean testConditionsOnSuggest() {
+        return this.testConditionsOnSuggest;
+    }
+
     static final class Builder<S> implements DispatcherConfig.Builder<S> {
         private CommandRegistrationHandler<S> registrationHandler;
         private ToBooleanFunction<CommandChain<S>> registrationFn;
@@ -53,6 +61,7 @@ final class DispatcherConfigImpl<S> implements DispatcherConfig<S> {
         private ContextInjector<S> contextInjector;
         private SuggestionFactory suggestionFactory;
         private boolean eagerFlagSuggestions;
+        private boolean testConditionsOnSuggest;
 
         Builder() {}
 
@@ -93,6 +102,12 @@ final class DispatcherConfigImpl<S> implements DispatcherConfig<S> {
         }
 
         @Override
+        public DispatcherConfig.Builder<S> testConditionsOnSuggest() {
+            this.testConditionsOnSuggest = true;
+            return this;
+        }
+
+        @Override
         public DispatcherConfig<S> build() {
             final CommandRegistrationHandler<S> registrationHandler = this.registrationHandler != null
                     ? this.registrationHandler
@@ -106,7 +121,7 @@ final class DispatcherConfigImpl<S> implements DispatcherConfig<S> {
                     ? this.suggestionFactory
                     : SuggestionFactory.defaultFactory();
 
-            return new DispatcherConfigImpl<>(registrationHandler, contextInjector, suggestionFactory, this.eagerFlagSuggestions);
+            return new DispatcherConfigImpl<>(registrationHandler, contextInjector, suggestionFactory, this.eagerFlagSuggestions, this.testConditionsOnSuggest);
         }
     }
 }

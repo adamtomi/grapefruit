@@ -15,19 +15,38 @@ final class OrCondition<S> implements CommandCondition<S> {
     }
 
     @Override
+    public boolean testOnSuggest() {
+        return this.conditions.stream().anyMatch(CommandCondition::testOnSuggest);
+    }
+
+    @Override
     public void testEarly(final CommandContext<S> context) throws UnfulfilledConditionException {
-        doTest(x -> x.testEarly(context));
+        doTest(false, x -> x.testEarly(context));
+    }
+
+    @Override
+    public void testEarly(final CommandContext<S> context, final boolean suggest) throws UnfulfilledConditionException {
+        doTest(suggest, x -> x.testEarly(context, suggest));
     }
 
     @Override
     public void testLate(final CommandContext<S> context) throws UnfulfilledConditionException {
-        doTest(x -> x.testLate(context));
+        doTest(false, x -> x.testLate(context));
     }
 
-    private void doTest(final CheckedConsumer<CommandCondition<S>, UnfulfilledConditionException> action) throws UnfulfilledConditionException {
+    @Override
+    public void testLate(final CommandContext<S> context, final boolean suggest) throws UnfulfilledConditionException {
+        doTest(suggest, x -> x.testLate(context, suggest));
+    }
+
+    private void doTest(
+            final boolean suggest,
+            final CheckedConsumer<CommandCondition<S>, UnfulfilledConditionException> action
+    ) throws UnfulfilledConditionException {
         UnfulfilledConditionException captured = null;
         boolean success = false;
         for (final CommandCondition<S> condition : this.conditions) {
+            if (suggest && !condition.testOnSuggest()) continue;
             try {
                 action.accept(condition);
                 success = true;
